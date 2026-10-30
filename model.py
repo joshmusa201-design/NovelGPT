@@ -5,6 +5,7 @@ from tokenizers.models import BPE
 from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
 import json
+import math
 
 # loading the dataset
 train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
@@ -13,6 +14,14 @@ validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-0
 
 embeddings_layer = np.random.rand(50000, 64) 
 position_embeddings = np.random.rand(256, 64)
+weight_query = np.random.rand(64, 32)
+weight_key = np.random.rand(64, 32)
+weight_value = np.random.rand(64, 32)
+
+
+print(weight_query)
+print()
+print(weight_key)
 
 
 # Create a new BPE tokenizer
@@ -87,13 +96,31 @@ class transformer:
 
         #combinie tokens and positional information
         combine_embeddings = token_vector + position_vector
-        return combine_embeddings
+        return combine_embeddings  
+    def attention_layer(self, q: float,  k: float, v : float):
+        # getting the Q, V , K using Q = XWq, V = XWv, K = XWk
+
+        query = combine_embeddings @ q
+        key = combine_embeddings @ k
+        value = combine_embeddings @ v
+        # TRANSPOSING K AND GETTING THE ATTENSION SCORE YH
+        k_transpose = np.transpose(key)
+        attention_score = query @ k_transpose
+        key_root = math.sqrt(len(k_transpose))
+        scaled_scores = attention_score / key_root
+        masking = np.triu(np.ones_like(scaled_scores), k=1).astype(bool)
+        mask = np.where(masking, -np.inf, scaled_scores)
+        return attention_score
+
         
-    def attention_layer(self):
-        pass
     def attention_2layer(self):
         pass
     def forward_pass(self):
         pass
     def output(self):
         pass
+
+processing = transformer(13)
+attention = processing.attention_layer(weight_query, weight_key, weight_value)
+print(attention)
+
