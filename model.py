@@ -110,16 +110,12 @@ class transformer:
         scaled_scores = attention_score / key_root
         masking = np.triu(np.ones_like(scaled_scores), k=1)
         mask = np.where(masking, -np.inf, scaled_scores)
-        #row_max = np.max(mask, axis=1, keepdims=True)
-        #shifted_mask = mask - row_max
-
+        # applying softmax
         exponent = np.exp(mask)
         softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
-        #applying softmax
-        #exponent = np.exp()
-        #softmax =  np.sum(exponent, axis=1, keepdims=True)
-        return f"softmax{softmax}\nMASK_SCORE {mask}\n EXPONENT {exponent}" #ROW MASK{row_max}\n SHIFTED MASK {shifted_mask}\n EXPONENT{exponent}"
-    
+        #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)*V
+        attention_output = softmax @ value
+        return f"SOFTAMX{softmax}\n VALUE {value}\n ATTENTION OUTPUT {attention_output}, \n SHAPE {value.shape}\n softmax_shape{softmax.shape}"
     
     def attention_2layer(self):
         pass
