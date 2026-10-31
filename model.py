@@ -14,9 +14,9 @@ validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-0
 
 embeddings_layer = np.random.rand(50000, 64) 
 position_embeddings = np.random.rand(256, 64)
-weight_query = np.random.rand(64, 32)
-weight_key = np.random.rand(64, 32)
-weight_value = np.random.rand(64, 32)
+weight_query = np.random.randn(64, 32) * 0.02
+weight_key = np.random.randn(64, 32) * 0.02
+weight_value = np.random.randn(64, 32)* 0.02
 
 
 print(weight_query)
@@ -99,7 +99,7 @@ class transformer:
         return combine_embeddings  
     def attention_layer(self, q: float,  k: float, v : float):
         # getting the Q, V , K using Q = XWq, V = XWv, K = XWk
-
+        nb = -0.
         query = combine_embeddings @ q
         key = combine_embeddings @ k
         value = combine_embeddings @ v
@@ -108,11 +108,19 @@ class transformer:
         attention_score = query @ k_transpose
         key_root = math.sqrt(len(k_transpose))
         scaled_scores = attention_score / key_root
-        masking = np.triu(np.ones_like(scaled_scores), k=1).astype(bool)
+        masking = np.triu(np.ones_like(scaled_scores), k=1)
         mask = np.where(masking, -np.inf, scaled_scores)
-        return attention_score
+        #row_max = np.max(mask, axis=1, keepdims=True)
+        #shifted_mask = mask - row_max
 
-        
+        exponent = np.exp(mask)
+        softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
+        #applying softmax
+        #exponent = np.exp()
+        #softmax =  np.sum(exponent, axis=1, keepdims=True)
+        return f"softmax{softmax}\nMASK_SCORE {mask}\n EXPONENT {exponent}" #ROW MASK{row_max}\n SHIFTED MASK {shifted_mask}\n EXPONENT{exponent}"
+    
+    
     def attention_2layer(self):
         pass
     def forward_pass(self):
