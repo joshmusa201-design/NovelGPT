@@ -80,9 +80,32 @@ print("combine_embeddings", combine_embeddings)
 print("Vocabulary size:", tokenizer.get_vocab_size())
 
 class transformer:
-    def __init__(self, embeddings):
-        self.embeddins = embeddings
-    # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
+    def __init__(self, d_model=64, num_heads=4):
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.head_dim = d_model // num_heads
+        
+        assert d_model % num_heads == 0
+        
+        # Each head gets independent Q, K and V weights
+        self.q_weights = [
+            np.random.randn(d_model, self.head_dim) * 0.02
+            for _ in range(num_heads)
+        ]
+        
+        self.k_weights = [
+            np.random.randn(d_model, self.head_dim) * 0.02
+            for _ in range(num_heads)
+        ]
+        
+        self.v_weights = [
+            np.random.randn(d_model, self.head_dim) * 0.02
+            for _ in range(num_heads)
+        ]
+
+        self.w_o = np.random.randn(16, d_model) * 0.02
+        
+# embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
         token_id = np.array(encoded.ids)
         tokens = encoded.tokens
@@ -96,34 +119,56 @@ class transformer:
 
         #combinie tokens and positional information
         combine_embeddings = token_vector + position_vector
-        return combine_embeddings  
-    def attention_layer(self, q: float,  k: float, v : float):
-        # getting the Q, V , K using Q = XWq, V = XWv, K = xwk
+        return combine_embeddings 
+     
+    def attention_layer(self, q, k, v, combine_embeddings=combine_embeddings):
+
         query = combine_embeddings @ q
         key = combine_embeddings @ k
         value = combine_embeddings @ v
         # TRANSPOSING K AND GETTING THE ATTENSION SCORE YH
+
         k_transpose = np.transpose(key)
         attention_score = query @ k_transpose
         key_root = math.sqrt(len(k_transpose))
         scaled_scores = attention_score / key_root
         masking = np.triu(np.ones_like(scaled_scores), k=1)
         mask = np.where(masking, -np.inf, scaled_scores)
+
         # applying softmax
+
         exponent = np.exp(mask)
         softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
         #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)*V
+
         attention_output = softmax @ value
-        return f"SOFTAMX{softmax}\n VALUE {value}\n ATTENTION OUTPUT {attention_output}, \n SHAPE {value.shape}\n softmax_shape{softmax.shape}"
+
+        return attention_output
     
-    def attention_2layer(self):
-        pass
+    def multi_head(self, combine_embeddings=combine_embeddings):
+        head_output = []
+
+        for i in range(self.num_heads):
+             output = self.attention_layer(
+                self.q_weights[i],
+                self.k_weights[i],
+                self.v_weights[i]
+            )
+
+        head_output.append(output)
+
+        concatenated = np.concatenate(head_output, axis=1)
+        
+        final_output = concatenated @ self.w_o
+        return f"final output {final_output}\n HEAD_OUTPUT {head_output} \n concatenated {concatenated.shape} \n concatenated {concatenated}"
+
     def forward_pass(self):
         pass
     def output(self):
         pass
 
-processing = transformer(13)
-attention = processing.attention_layer(weight_query, weight_key, weight_value)
-print(attention)
-
+processing = transformer()
+one_head = processing.attention_layer(weight_query, weight_key, weight_value)
+heads = processing.multi_head()
+print("ONE HEAD", one_head)
+print("HEADS", heads)
