@@ -98,8 +98,7 @@ class transformer:
         combine_embeddings = token_vector + position_vector
         return combine_embeddings  
     def attention_layer(self, q: float,  k: float, v : float):
-        # getting the Q, V , K using Q = XWq, V = XWv, K = XWk
-        nb = -0.
+        # getting the Q, V , K using Q = XWq, V = XWv, K = xwk
         query = combine_embeddings @ q
         key = combine_embeddings @ k
         value = combine_embeddings @ v
