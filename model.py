@@ -4,7 +4,6 @@ from tokenizers import Tokenizer
 from tokenizers.models import BPE
 from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
-import json
 import math
 
 # loading the dataset
@@ -103,7 +102,7 @@ class transformer:
             for _ in range(num_heads)
         ]
 
-        self.w_o = np.random.randn(16, d_model) * 0.02
+        self.w_o = np.random.randn(d_model, d_model) * 0.02
         
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
@@ -147,15 +146,13 @@ class transformer:
     
     def multi_head(self, combine_embeddings=combine_embeddings):
         head_output = []
-
         for i in range(self.num_heads):
              output = self.attention_layer(
                 self.q_weights[i],
                 self.k_weights[i],
                 self.v_weights[i]
             )
-
-        head_output.append(output)
+             head_output.append(output)
 
         concatenated = np.concatenate(head_output, axis=1)
         
