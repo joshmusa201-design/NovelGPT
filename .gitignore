@@ -1,0 +1,4 @@
+.venv
+train-00000-of-00004-2d5a1467fff1081b.parquet
+train-00001-of-00004-5852b56a2bd28fd9.parquet
+validation-00000-of-00001-869c898b519ad725.parquets
