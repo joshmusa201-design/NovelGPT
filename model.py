@@ -5,7 +5,7 @@ from tokenizers.models import BPE
 from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
 import math
-
+import matplotlib.pyplot as plt
 # loading the dataset
 train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
 train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-00004-5852b56a2bd28fd9.parquet")
@@ -104,10 +104,10 @@ class transformer:
 
         self.w_o = np.random.randn(d_model, d_model) * 0.02
         
+        
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
         token_id = np.array(encoded.ids)
-        tokens = encoded.tokens
 
         #generating the position for each token
         position = np.arange(len(token_id))
@@ -118,8 +118,17 @@ class transformer:
 
         #combinie tokens and positional information
         combine_embeddings = token_vector + position_vector
+
+        plt.figure(figsize=(12, 6))
+        plt.imshow(combine_embeddings, aspect="auto", cmap="viridis")
+        plt.colorbar(label="Embedding value")
+        plt.xlabel("Embedding dimensions")
+        plt.ylabel("Token position")
+        plt.title("Combined Token + Positional Embeddings")
+
+        plt.show()
         return combine_embeddings 
-     
+    
     def attention_layer(self, q, k, v, combine_embeddings=combine_embeddings):
 
         query = combine_embeddings @ q
@@ -141,7 +150,6 @@ class transformer:
         #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)*V
 
         attention_output = softmax @ value
-
         return attention_output
     
     def multi_head(self, combine_embeddings=combine_embeddings):
@@ -156,16 +164,42 @@ class transformer:
 
         concatenated = np.concatenate(head_output, axis=1)
         
-        final_output = concatenated @ self.w_o
-        return f"final output {final_output}\n HEAD_OUTPUT {head_output} \n concatenated {concatenated.shape} \n concatenated {concatenated}"
+        self.final_output = concatenated @ self.w_o
+        return self.final_output
 
     def forward_pass(self):
-        pass
+        W1 = np.random.randn(64, 256) * 0.02
+        W2 = np.random.randn(256, 64) * 0.02
+        b1 = np.zeros(256)
+        b2 = np.zeros(64)
+        
+        expanding = self.final_output @ W1 + b1
+        gelu = expanding/2 * (1 + np.tanh(np.sqrt(2/np.pi) * (expanding + 0.044715 * expanding**3)))
+        returning_back_to_original = gelu @ W2 + b2
+        return returning_back_to_original
+
+    def layer_normalization(self):
+        forward_pass_output = self.forward_pass()
+        mean = np.mean(forward_pass_output, axis=-1, keepdims=True)
+        variance = np.var(forward_pass_output, axis=-1, keepdims=True)
+        normalized = (forward_pass_output - mean) / (np.sqrt(variance + 1e-8))
+        gama = np.ones(64)
+        beta = np.zeros(64)
+        scaled = normalized * gama 
+        layer_normalized_output = scaled + beta
+        return f"layer_normalized_output: {layer_normalized_output}\nlayer_normalized_output shape: {layer_normalized_output.shape}\n normalized: {normalized}\n normalized shape: {normalized.shape}\n mean: {mean}\n variance: {variance}"
     def output(self):
+        pass
+    def backpropagation(self):
         pass
 
 processing = transformer()
 one_head = processing.attention_layer(weight_query, weight_key, weight_value)
 heads = processing.multi_head()
-print("ONE HEAD", one_head)
-print("HEADS", heads)
+embeddings = processing.embeddings_position()
+lord = processing.forward_pass()
+#print("ONE HEAD", one_head)
+#print("HEADS", heads)
+#print("FINAL OUTPUT", lord)
+layer_normalized = processing.layer_normalization()
+print(layer_normalized)
