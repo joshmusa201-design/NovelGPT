@@ -75,7 +75,6 @@ print("position layer", position_embeddings)
 print()
 print("combine_embeddings", combine_embeddings)
 
-
 print("Vocabulary size:", tokenizer.get_vocab_size())
 
 class transformer:
@@ -103,8 +102,20 @@ class transformer:
         ]
 
         self.w_o = np.random.randn(d_model, d_model) * 0.02
-        
-        
+
+        # feed forward layer weights
+        self.W1 = np.random.randn(d_model, 256) * 0.02
+        self.W2 = np.random.randn(256, d_model) * 0.02
+        self.b1 = np.zeros(256)
+        self.b2 = np.zeros(d_model)
+
+        # Layer normalization parameters
+        self.gamma1 = np.ones(d_model)
+        self.beta1 = np.zeros(d_model)
+
+        self.gamma2 = np.ones(d_model)
+        self.beta2 = np.zeros(d_model)
+
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
         token_id = np.array(encoded.ids)
@@ -117,89 +128,101 @@ class transformer:
         position_vector = position_embeddings[position]
 
         #combinie tokens and positional information
-        combine_embeddings = token_vector + position_vector
+        self.combine_embeddings = token_vector + position_vector
 
-        plt.figure(figsize=(12, 6))
-        plt.imshow(combine_embeddings, aspect="auto", cmap="viridis")
-        plt.colorbar(label="Embedding value")
-        plt.xlabel("Embedding dimensions")
-        plt.ylabel("Token position")
-        plt.title("Combined Token + Positional Embeddings")
+        return self.combine_embeddings
 
-        plt.show()
-        return combine_embeddings 
+    def layer_normalization(self, combine_embeddings, gamma, beta):
+        mean = np.mean(combine_embeddings, axis=-1, keepdims=True)
+        variance = np.var(combine_embeddings, axis=-1, keepdims=True)
+
+        normalized = (combine_embeddings - mean) / np.sqrt(variance + 1e-8)
+
+        return normalized * gamma + beta
     
-    def attention_layer(self, q, k, v, combine_embeddings=combine_embeddings):
-
+    def attention_layer(self, q, k, v, combine_embeddings):
         query = combine_embeddings @ q
         key = combine_embeddings @ k
         value = combine_embeddings @ v
-        # TRANSPOSING K AND GETTING THE ATTENSION SCORE YH
 
-        k_transpose = np.transpose(key)
+        # TRANSPOSING K AND GETTING THE ATTENSION SCORE YH
+        k_transpose = key.T  # np.transpose(key)
         attention_score = query @ k_transpose
-        key_root = math.sqrt(len(k_transpose))
-        scaled_scores = attention_score / key_root
+
+        # scaling the attention score by the square root of head dimension to prevent large values which can lead to vanishing gradients during training
+        
+        scaled_scores = attention_score / np.sqrt(self.head_dim)
+
+        #masking
         masking = np.triu(np.ones_like(scaled_scores), k=1)
         mask = np.where(masking, -np.inf, scaled_scores)
 
         # applying softmax
-
         exponent = np.exp(mask)
         softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
+        
         #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)*V
-
         attention_output = softmax @ value
         return attention_output
     
-    def multi_head(self, combine_embeddings=combine_embeddings):
+    def multi_head(self, normalized):
         head_output = []
         for i in range(self.num_heads):
              output = self.attention_layer(
                 self.q_weights[i],
                 self.k_weights[i],
-                self.v_weights[i]
+                self.v_weights[i],
+                normalized
+                
             )
              head_output.append(output)
 
         concatenated = np.concatenate(head_output, axis=1)
         
-        self.final_output = concatenated @ self.w_o
-        return self.final_output
-
+        final_output = concatenated @ self.w_o
+        return final_output
+    
     def forward_pass(self):
-        W1 = np.random.randn(64, 256) * 0.02
-        W2 = np.random.randn(256, 64) * 0.02
-        b1 = np.zeros(256)
-        b2 = np.zeros(64)
-        
-        expanding = self.final_output @ W1 + b1
-        gelu = expanding/2 * (1 + np.tanh(np.sqrt(2/np.pi) * (expanding + 0.044715 * expanding**3)))
-        returning_back_to_original = gelu @ W2 + b2
-        return returning_back_to_original
+        combine_embeddings = self.embeddings_position()
 
-    def layer_normalization(self):
-        forward_pass_output = self.forward_pass()
-        mean = np.mean(forward_pass_output, axis=-1, keepdims=True)
-        variance = np.var(forward_pass_output, axis=-1, keepdims=True)
-        normalized = (forward_pass_output - mean) / (np.sqrt(variance + 1e-8))
-        gama = np.ones(64)
-        beta = np.zeros(64)
-        scaled = normalized * gama 
-        layer_normalized_output = scaled + beta
-        return f"layer_normalized_output: {layer_normalized_output}\nlayer_normalized_output shape: {layer_normalized_output.shape}\n normalized: {normalized}\n normalized shape: {normalized.shape}\n mean: {mean}\n variance: {variance}"
-    def output(self):
-        pass
-    def backpropagation(self):
-        pass
+        # First LayerNorm
+        normalized = self.layer_normalization(
+            combine_embeddings, self.gamma1, self.beta1
+        )
+
+        # Multi-head attention
+        multi_head_output = self.multi_head(normalized)
+
+        # First residual connection
+        residual_output = combine_embeddings + multi_head_output
+
+        # Second LayerNorm
+        normalized = self.layer_normalization(
+            residual_output, self.gamma2, self.beta2
+        )
+
+        # FFN
+        expanding = normalized @ self.W1 + self.b1
+
+        gelu = 0.5 * expanding * (
+            1 + np.tanh(
+                np.sqrt(2 / np.pi) *
+                (expanding + 0.044715 * expanding**3)
+            )
+        )
+
+        returning_back_to_original = gelu @ self.W2 + self.b2
+
+        # Second residual connection
+        final_output = residual_output + returning_back_to_original
+
+        return final_output
 
 processing = transformer()
-one_head = processing.attention_layer(weight_query, weight_key, weight_value)
-heads = processing.multi_head()
-embeddings = processing.embeddings_position()
-lord = processing.forward_pass()
-#print("ONE HEAD", one_head)
-#print("HEADS", heads)
-#print("FINAL OUTPUT", lord)
-layer_normalized = processing.layer_normalization()
-print(layer_normalized)
+#transformer_output = processing.forward_pass()
+
+if __name__ == "__main__":
+    # Example usage
+    transformer_model = transformer()
+    output = transformer_model.forward_pass()
+    print("Transformer output:", output)
