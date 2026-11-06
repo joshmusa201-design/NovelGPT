@@ -11,6 +11,7 @@ train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-
 train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-00004-5852b56a2bd28fd9.parquet")
 validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-00000-of-00001-869c898b519ad725.parquet")
 
+print(validation["text"][0])
 embeddings_layer = np.random.rand(50000, 64) 
 position_embeddings = np.random.rand(256, 64)
 weight_query = np.random.randn(64, 32) * 0.02
@@ -47,7 +48,7 @@ tokenizer.save( r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
 tokenizer = Tokenizer.from_file(r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
 
 # Test it
-encoded = tokenizer.encode("nigeria is located at where?")
+encoded = tokenizer.encode("she just want the best for her family and she will do anything to make sure they are safe and happy")
 token_id = np.array(encoded.ids)
 tokens = encoded.tokens
 
@@ -119,12 +120,16 @@ class transformer:
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
         token_id = np.array(encoded.ids)
+        input_tokens = token_id[:-1]
+
+        global target
+        target = token_id[1:]
 
         #generating the position for each token
-        position = np.arange(len(token_id))
+        position = np.arange(len(input_tokens))
 
         # retrieving the corresponding vectors
-        token_vector = embeddings_layer[token_id]
+        token_vector = embeddings_layer[input_tokens]
         position_vector = position_embeddings[position]
 
         #combinie tokens and positional information
@@ -219,7 +224,28 @@ class transformer:
         return final_output
 
 processing = transformer()
-#transformer_output = processing.forward_pass()
+trans_output = processing.forward_pass()
+
+class Train:
+    def __init__(self, model, learning_rate=0.001, epoch=100, batch_size=10,tokenizer_vocabulary=50000):
+        self.model = model
+        self.learning_rate = learning_rate
+        self.epoch = epoch
+        self.batch_size = batch_size
+        self.tokenizer_vocabulary = tokenizer_vocabulary
+
+    def model_output(self):
+        vocabulary_score = trans_output @ np.array(64, self.tokenizer_vocabulary) * 0.02
+
+    def next_token_prediction(self):
+        excluding_the_last_token = trans_output[:-1]
+        target_token = trans_output[1:]
+
+
+
+
+
+
 
 if __name__ == "__main__":
     # Example usage
