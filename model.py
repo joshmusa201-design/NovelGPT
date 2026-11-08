@@ -227,21 +227,34 @@ processing = transformer()
 trans_output = processing.forward_pass()
 
 class Train:
-    def __init__(self, model, learning_rate=0.001, epoch=100, batch_size=10,tokenizer_vocabulary=50000):
-        self.model = model
+    def __init__(self, learning_rate=0.001, epoch=100, batch_size=10,tokenizer_vocabulary=50000, model_dimension=64):
+        self.d_model = model_dimension
         self.learning_rate = learning_rate
         self.epoch = epoch
         self.batch_size = batch_size
         self.tokenizer_vocabulary = tokenizer_vocabulary
+        self.w_vocab = np.random.randn( self.d_model, self.tokenizer_vocabulary) * 0.02
 
-    def model_output(self):
-        vocabulary_score = trans_output @ np.array(64, self.tokenizer_vocabulary) * 0.02
+    def logits(self, trans_output):
+        vocabulary_score = trans_output @ self.w_vocab
+        return vocabulary_score
 
+    def softmax(self, logits):
+        exponent = np.exp(logits)
+        softmax_output = exponent / np.sum(exponent, axis=1, keepdims=True)
+        return softmax_output
+    def cross_entropy_loss(self):
+        pass
+
+    
     def next_token_prediction(self):
-        excluding_the_last_token = trans_output[:-1]
-        target_token = trans_output[1:]
+        logits = self.logits(trans_output)
+        softmax_output = self.softmax(logits)
+        max =np.max(softmax_output, axis=1, keepdims=True)
+        return max
 
-
+training = Train()
+training_output = training.next_token_prediction()
 
 
 
@@ -251,4 +264,6 @@ if __name__ == "__main__":
     # Example usage
     transformer_model = transformer()
     output = transformer_model.forward_pass()
+    training_output = training.next_token_prediction()
     print("Transformer output:", output)
+    print("training output:", training_output)

@@ -1,13 +1,14 @@
 from model import transformer
+from model import Train
 import matplotlib.pyplot as plt
 processing = transformer()
+training = Train()
 transformer_output = processing.forward_pass()
 print("Transformer output:", transformer_output)
+training_output = training.next_token_prediction()
+print("Training output:", training_output)
 
-plt.plot(transformer_output)
-plt.xlabel("Token Position")
-plt.ylabel("Output Value")
-plt.title("Transformer Output")
-plt.show()
+
+
 
 
