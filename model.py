@@ -51,6 +51,8 @@ tokenizer = Tokenizer.from_file(r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_toke
 encoded = tokenizer.encode("she just want the best for her family and she will do anything to make sure they are safe and happy")
 token_id = np.array(encoded.ids)
 tokens = encoded.tokens
+target_ids= lambda x: x[1:]
+target = target_ids(token_id)
 
 #generating the position for each token
 position = np.arange(len(token_id))
@@ -122,7 +124,7 @@ class transformer:
         token_id = np.array(encoded.ids)
         input_tokens = token_id[:-1]
 
-        global target
+        
         target = token_id[1:]
 
         #generating the position for each token
@@ -222,7 +224,7 @@ class transformer:
         final_output = residual_output + returning_back_to_original
 
         return final_output
-
+print("TARGET", target)
 processing = transformer()
 trans_output = processing.forward_pass()
 
@@ -243,15 +245,50 @@ class Train:
         exponent = np.exp(logits)
         softmax_output = exponent / np.sum(exponent, axis=1, keepdims=True)
         return softmax_output
-    def cross_entropy_loss(self):
-        pass
+    def cross_entropy_loss(self, softmax_output, target_tokens):
+        correct_probabilities = softmax_output[
+            np.arange(len(target_tokens)), target_tokens
+        ]
 
-    
+        losses = -np.log(np.clip(correct_probabilities, 1e-12, 1.0))
+
+        mean_loss = np.mean(losses)
+
+        return f"Correct Probabilities: {correct_probabilities}, Losses: {losses}, Mean Loss: {mean_loss}"
+     
     def next_token_prediction(self):
         logits = self.logits(trans_output)
         softmax_output = self.softmax(logits)
-        max =np.max(softmax_output, axis=1, keepdims=True)
-        return max
+        loss = self.cross_entropy_loss(softmax_output, target)
+        return loss
+
+    def vocab_backward(self, trans_output, softmax_output, target_tokens):
+        N = len(target_tokens)
+        # Create one-hot targets
+        Y = np.zeros_like(softmax_output)
+        Y[np.arange(N), target_tokens] = 1
+
+        # Gradient of loss with respect to logits
+        dZ = (softmax_output - Y) / N
+
+        # Gradient of vocabulary weights
+        dW_vocab = trans_output.T @ dZ
+
+        # Gradient flowing back into Transformer
+        dH = dZ @ self.w_vocab.T
+
+        return dW_vocab, dH
+    def ffn_backward_second_layer(self, gelu_output, dY):
+        # Gradient for W2
+        dW2 = gelu_output.T @ dY
+
+    # Gradient for b2
+        db2 = np.sum(dY, axis=0)
+
+    # Gradient flowing back into GELU
+        dG = dY @ self.W2.T
+
+        return dW2, db2, dG
 
 training = Train()
 training_output = training.next_token_prediction()
