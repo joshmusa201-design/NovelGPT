@@ -1,15 +1,18 @@
 import numpy as np
-you  = np.random.randn(5, 10)
-target_tokens = np.array([1, 2, 4, 5, 6])
-Y = np.zeros_like(you)
-N = len(target_tokens)
-        # Create one-hot targets
-Y[np.arange(N), target_tokens] = target_tokens
-print("bro NNAMDI", you - Y)
-Y[np.arange(N), target_tokens] = 1
-print("Y", Y)
+you = np.random.randn(10, 5)
+them = np.random.randn(2, 3, 6)
 print("you", you)
-dZ = (you - Y) /N
-print("inamdi azikwe")
-print(dZ)
+
+add = np.sum(you,axis=1, keepdims=True)
+subtract = np.sum(you, axis=-1, keepdims=True)
+
+print("add", add)
 print()
+print(subtract)
+
+print("them",them)
+kind = np.sum(them, axis=1, keepdims=True)
+worst = np.sum(them, axis=-1, keepdims=True)
+
+print("kind axis =1", kind)
+print("worst axis =-1", worst)

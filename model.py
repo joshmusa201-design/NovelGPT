@@ -5,7 +5,7 @@ from tokenizers.models import BPE
 from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
 import math
-import matplotlib.pyplot as plt
+
 # loading the dataset
 train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
 train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-00004-5852b56a2bd28fd9.parquet")
@@ -143,14 +143,20 @@ class transformer:
         mean = np.mean(combine_embeddings, axis=-1, keepdims=True)
         variance = np.var(combine_embeddings, axis=-1, keepdims=True)
 
-        normalized = (combine_embeddings - mean) / np.sqrt(variance + 1e-8)
+        y = (combine_embeddings - mean) / np.sqrt(variance + 1e-8)
 
-        return normalized * gamma + beta
+        normalized = y * gamma + beta
+        return normalized, y, variance
     
     def attention_layer(self, q, k, v, combine_embeddings):
         query = combine_embeddings @ q
         key = combine_embeddings @ k
         value = combine_embeddings @ v
+
+        self.query = query
+        self.key = key
+        self.value = value
+        
 
         # TRANSPOSING K AND GETTING THE ATTENSION SCORE YH
         k_transpose = key.T  # np.transpose(key)
@@ -168,12 +174,15 @@ class transformer:
         exponent = np.exp(mask)
         softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
         
-        #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)*V
+        #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)@ V
         attention_output = softmax @ value
+        self.attention_output = attention_output
+        
         return attention_output
     
     def multi_head(self, normalized):
         head_output = []
+        self.head_cache = []
         for i in range(self.num_heads):
              output = self.attention_layer(
                 self.q_weights[i],
@@ -183,8 +192,19 @@ class transformer:
                 
             )
              head_output.append(output)
+             self.head_cache.append({
+                 "Q": self.query,
+                 "K": self.key,
+                 "V": self.value,
+                 "A":  self.attention_output})
+        
 
         concatenated = np.concatenate(head_output, axis=1)
+
+        self.concatenated = concatenated
+        self.normalized_attention_input = normalized
+
+
         
         final_output = concatenated @ self.w_o
         return final_output
@@ -193,23 +213,29 @@ class transformer:
         combine_embeddings = self.embeddings_position()
 
         # First LayerNorm
-        normalized = self.layer_normalization(
+        normalized1, y, variance = self.layer_normalization(
             combine_embeddings, self.gamma1, self.beta1
         )
 
+        self.y1 = y
+        self.variance = variance
+
         # Multi-head attention
-        multi_head_output = self.multi_head(normalized)
+        multi_head_output = self.multi_head(normalized1)
 
         # First residual connection
         residual_output = combine_embeddings + multi_head_output
 
         # Second LayerNorm
-        normalized = self.layer_normalization(
+        normalized2, y2, variance2 = self.layer_normalization(
             residual_output, self.gamma2, self.beta2
         )
 
+        self.y2 = y2
+        self.variance2 = variance2
+
         # FFN
-        expanding = normalized @ self.W1 + self.b1
+        expanding = normalized2 @ self.W1 + self.b1
 
         gelu = 0.5 * expanding * (
             1 + np.tanh(
@@ -222,13 +248,13 @@ class transformer:
 
         # Second residual connection
         final_output = residual_output + returning_back_to_original
-
         return final_output
+
 print("TARGET", target)
 processing = transformer()
 trans_output = processing.forward_pass()
 
-class Train:
+class Train():
     def __init__(self, learning_rate=0.001, epoch=100, batch_size=10,tokenizer_vocabulary=50000, model_dimension=64):
         self.d_model = model_dimension
         self.learning_rate = learning_rate
@@ -254,7 +280,7 @@ class Train:
 
         mean_loss = np.mean(losses)
 
-        return f"Correct Probabilities: {correct_probabilities}, Losses: {losses}, Mean Loss: {mean_loss}"
+        return mean_loss
      
     def next_token_prediction(self):
         logits = self.logits(trans_output)
@@ -278,7 +304,7 @@ class Train:
         dH = dZ @ self.w_vocab.T
 
         return dW_vocab, dH
-    def ffn_backward_second_layer(self, gelu_output, dY):
+    def ffn_backward_second_layer(self, transformer, gelu_output, dY):
         # Gradient for W2
         dW2 = gelu_output.T @ dY
 
@@ -286,10 +312,125 @@ class Train:
         db2 = np.sum(dY, axis=0)
 
     # Gradient flowing back into GELU
-        dG = dY @ self.W2.T
+        dG = dY @ transformer.W2.T
 
-        return dW2, db2, dG
+        return dG, db2, dW2
 
+    def gelu_gradient(self, expanding, dG):
+        tanh_input = np.sqrt(2 / np.pi) * (expanding + 0.044715 * expanding**3)
+        tanh_output = np.tanh(tanh_input)
+        gelu_derivative = (0.5 * (1 + tanh_output) + 0.5 * expanding * (1 - tanh_output**2)* np.sqrt(2 / np.pi) * (1 + 3 * 0.044715 * expanding**2))
+        dA = dG * gelu_derivative
+        return dA
+
+    def ffn_backward_first_layer(self, normalise, dA):
+        # gradient for w1
+        dw1= normalise.T @ dA
+
+        # gradient for b1
+        db1 = np.sum(dA, axis=0)
+
+        return dw1, db1
+
+    def normalized_back_prop(self, dA, w1):
+        dNormalized = dA @ w1.T
+        return dNormalized
+
+    def layernorm_parameters_backward(self, dNormalized, y):
+        dgamma = np.sum(dNormalized * y, axis=0)
+        dbeta = np.sum(dNormalized, axis=0)
+
+        return dgamma, dbeta
+    def layernorm_input_backward(self, dNormalized, y, gamma, variance, epsilon=1e-8):
+        inv_std = 1 / np.sqrt(variance + epsilon)
+
+        mean_dY = np.mean(dNormalized, axis=-1, keepdims=True)
+
+        mean_dY_norm = np.mean(dNormalized * y, axis=-1, keepdims=True)
+
+        dX = gamma * inv_std * ( dNormalized - mean_dY - y * mean_dY_norm)
+        return dX
+
+    def attention_head_backward(self,X, Q, K, V, A, dO, Wq, Wk, Wv, head_dim):
+        # STEP 1: Backpropagate through O = A @ V
+        # Gradient flowing into Vf
+        
+        dV = A.T @ dO
+
+        # Gradient flowing into A
+        dA = dO @ V.T
+        
+        # STEP 2: Backpropagate through softmax
+        dS = A * ( dA - np.sum(dA * A, axis=1, keepdims=True))
+
+
+        # STEP 3: Backpropagate through scaled dot-product attention
+
+        scale = np.sqrt(head_dim)
+
+        dQ = (dS @ K) / scale
+        dK = (dS.T @ Q) / scale
+
+
+        # STEP 4: Backpropagate through Q, K and V projections
+
+        dWq = X.T @ dQ
+        dWk = X.T @ dK
+        dWv = X.T @ dV
+
+
+        # STEP 5: Calculate gradient flowing into X
+
+        dXq = dQ @ Wq.T
+        dXk = dK @ Wk.T
+        dXv = dV @ Wv.T
+
+        dX = dXq + dXk + dXv
+        
+        return dWq, dWk, dWv, dX
+
+    def multi_head_backward(self, transformer, dY):
+        # Step 1: Output projection backward
+        dW_o = transformer.concatenated.T @ dY
+
+        dConcatenated = dY @ transformer.w_o.T
+
+        # Step 2: Split gradient into four heads
+        head_gradients = np.split( dConcatenated, transformer.num_heads, axis=1)
+
+        # Store gradients for each head
+        dWq_list = []
+        dWk_list = []
+        dWv_list = []
+
+        # Gradient flowing back into the shared input
+        dX_total = np.zeros_like(transformer.normalized_attention_input)
+        # Step 3: Backpropagate through each head
+        for i in range(transformer.num_heads):
+            cache = transformer.head_cache[i]
+            dWq, dWk, dWv, dX = self.attention_head_backward(transformer.normalized_attention_input, cache["Q"], cache["K"], cache["V"], cache["A"], head_gradients[i], transformer.q_weights[i], transformer.k_weights[i], transformer.v_weights[i], transformer.head_dim)
+
+            dWq_list.append(dWq)
+            dWk_list.append(dWk)
+            dWv_list.append(dWv)
+
+            # Add each head's input gradient
+            dX_total += dX
+            
+        return dW_o, dWq_list, dWk_list, dWv_list, dX_total
+    
+    def first_layer_norm_back_propagation(self, transformer, dX_attention):
+        dgamma1, dbeta1 = self.layernorm_parameters_backward(dX_attention, transformer.y1)
+
+        dX_layernorm = self.layernorm_input_backward(dX_attention, transformer.y1, transformer.gamma1, transformer.variance)
+        return dgamma1, dbeta1, dX_layernorm
+
+    def second_layer_norm_back_propagation( self, transformer, dNormalized2):
+        dgamma2, dbeta2 = self.layernorm_parameters_backward( dNormalized2, transformer.y2)
+
+        dR_layernorm = self.layernorm_input_backward( dNormalized2, transformer.y2, transformer.gamma2, transformer.variance2)
+
+        return dgamma2, dbeta2, dR_layernorm
 training = Train()
 training_output = training.next_token_prediction()
 
@@ -304,3 +445,6 @@ if __name__ == "__main__":
     training_output = training.next_token_prediction()
     print("Transformer output:", output)
     print("training output:", training_output)
+
+
+    
