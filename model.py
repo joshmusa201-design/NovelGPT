@@ -122,17 +122,17 @@ class transformer:
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
     def embeddings_position(self):
         token_id = np.array(encoded.ids)
-        input_tokens = token_id[:-1]
+        self.input_tokens = token_id[:-1]
 
         
         target = token_id[1:]
 
         #generating the position for each token
-        position = np.arange(len(input_tokens))
+        self.position = np.arange(len(self.input_tokens))
 
         # retrieving the corresponding vectors
-        token_vector = embeddings_layer[input_tokens]
-        position_vector = position_embeddings[position]
+        token_vector = embeddings_layer[self.input_tokens]
+        position_vector = position_embeddings[self.position]
 
         #combinie tokens and positional information
         self.combine_embeddings = token_vector + position_vector
@@ -173,7 +173,7 @@ class transformer:
         # applying softmax
         exponent = np.exp(mask)
         softmax = exponent / np.sum(exponent, axis=1, keepdims=True)
-        
+        self.attention_weight = softmax
         #getting the attention weight/output i.e attention output = softmax(QK^T/ square root of the lenght of k transpose)@ V
         attention_output = softmax @ value
         self.attention_output = attention_output
@@ -196,7 +196,7 @@ class transformer:
                  "Q": self.query,
                  "K": self.key,
                  "V": self.value,
-                 "A":  self.attention_output})
+                 "A":  self.attention_weight})
         
 
         concatenated = np.concatenate(head_output, axis=1)
@@ -230,12 +230,14 @@ class transformer:
         normalized2, y2, variance2 = self.layer_normalization(
             residual_output, self.gamma2, self.beta2
         )
-
+        self.normalized2 = normalized2
         self.y2 = y2
         self.variance2 = variance2
 
         # FFN
         expanding = normalized2 @ self.W1 + self.b1
+        self.expanding = expanding
+        
 
         gelu = 0.5 * expanding * (
             1 + np.tanh(
@@ -243,6 +245,8 @@ class transformer:
                 (expanding + 0.044715 * expanding**3)
             )
         )
+
+        self.gelu = gelu
 
         returning_back_to_original = gelu @ self.W2 + self.b2
 
@@ -282,11 +286,11 @@ class Train():
 
         return mean_loss
      
-    def next_token_prediction(self):
+    def next_token_prediction(self, trans_output, target_tokens):
         logits = self.logits(trans_output)
         softmax_output = self.softmax(logits)
-        loss = self.cross_entropy_loss(softmax_output, target)
-        return loss
+        loss = self.cross_entropy_loss(softmax_output, target_tokens)
+        return loss, softmax_output
 
     def vocab_backward(self, trans_output, softmax_output, target_tokens):
         N = len(target_tokens)
@@ -431,20 +435,125 @@ class Train():
         dR_layernorm = self.layernorm_input_backward( dNormalized2, transformer.y2, transformer.gamma2, transformer.variance2)
 
         return dgamma2, dbeta2, dR_layernorm
+
+    def embeddings_backward(self, transformer, dCombine_embeddings, embeddings_layer, position_embeddings):
+        dEmbeddings = np.zeros_like(embeddings_layer)
+        dPosition_embeddings = np.zeros_like(position_embeddings)
+        np.add.at(dEmbeddings,transformer.input_tokens, dCombine_embeddings)
+
+        np.add.at(dPosition_embeddings, transformer.position, dCombine_embeddings)
+        return dEmbeddings, dPosition_embeddings
+
+    def first_residual_backward(self, transformer, dR):
+        # Direct residual branch
+        dX_direct = dR
+
+    # Multi-head attention backward
+        dW_o, dWq_list, dWk_list, dWv_list, dX_attention = (self.multi_head_backward(transformer, dR))
+
+        # LayerNorm 1 backward
+        dgamma1, dbeta1, dX_layernorm = ( self.first_layer_norm_back_propagation(transformer, dX_attention))
+
+        # Combine both residual branches
+        dCombine_embeddings = dX_direct + dX_layernorm
+
+        return (dW_o, dWq_list, dWk_list, dWv_list, dgamma1, dbeta1, dCombine_embeddings)
+
+    
+    def second_residual_backward(self, transformer, dFinal):
+        # STEP 1: Direct residual branch
+        dR_direct = dFinal
+
+        # STEP 2: FFN second layer backward
+        dG, db2, dW2 = self.ffn_backward_second_layer( transformer, transformer.gelu, dFinal)
+
+        # STEP 3: GELU backward
+        dA = self.gelu_gradient(transformer.expanding, dG)
+
+        # STEP 4: FFN first layer backward
+        dW1, db1 = self.ffn_backward_first_layer( transformer.normalized2, dA)
+
+        # STEP 5: Gradient flowing into LayerNorm 2
+        dNormalized2 = self.normalized_back_prop(dA, transformer.W1)
+
+        # STEP 6: LayerNorm 2 backward 
+        dgamma2, dbeta2, dR_layernorm = (self.second_layer_norm_back_propagation(transformer, dNormalized2))
+
+        # STEP 7: Combine residual gradients
+        dR = dR_direct + dR_layernorm
+
+        return dW2, db2, dW1, db1, dgamma2, dbeta2, dR
+
+
+    def backward_pass(self, transformer, trans_output, softmax_output, target_tokens, embeddings_layer, position_embeddings):
+
+        # STEP 1: Vocabulary backward
+        dW_vocab, dFinal = self.vocab_backward(trans_output, softmax_output, target_tokens)
+
+        # STEP 2: Second residual backward
+        (dW2, db2, dW1, db1, dgamma2, dbeta2, dR) = self.second_residual_backward(transformer, dFinal)
+
+    # STEP 3: First residual backward
+        (dW_o, dWq_list, dWk_list, dWv_list, dgamma1, dbeta1, dCombine_embeddings) = self.first_residual_backward(transformer, dR)
+
+    # STEP 4: Embedding backward
+        dEmbeddings, dPosition_embeddings = self.embeddings_backward(transformer, dCombine_embeddings, embeddings_layer, position_embeddings)
+
+    # STEP 5: Collect all gradients
+        gradients = {"w_vocab": dW_vocab, 
+        "W1": dW1,
+        "b1": db1,
+        "W2": dW2,
+        "b2": db2,
+
+        "w_o": dW_o,
+        "q_weights": dWq_list,
+        "k_weights": dWk_list,
+        "v_weights": dWv_list,
+
+        "gamma1": dgamma1,
+        "beta1": dbeta1,
+        "gamma2": dgamma2,
+        "beta2": dbeta2,
+
+        "embeddings": dEmbeddings,
+        "position_embeddings": dPosition_embeddings}
+
+        return gradients
 training = Train()
-training_output = training.next_token_prediction()
-
-
-
-
+processing = transformer()
 
 if __name__ == "__main__":
-    # Example usage
-    transformer_model = transformer()
-    output = transformer_model.forward_pass()
-    training_output = training.next_token_prediction()
-    print("Transformer output:", output)
-    print("training output:", training_output)
+
+    processing = transformer()
+    training = Train()
+
+    # Forward pass
+    trans_output = processing.forward_pass()
+
+    # Calculate loss and probabilities
+    loss, softmax_output = training.next_token_prediction(
+        trans_output,
+        target
+    )
+
+    # Backward pass
+    gradients = training.backward_pass(
+        processing,
+        trans_output,
+        softmax_output,
+        target,
+        embeddings_layer,
+        position_embeddings
+    )
+
+    print("Loss:", loss)
+    print("Backward pass completed.")
+
+
+
+
+
 
 
     
