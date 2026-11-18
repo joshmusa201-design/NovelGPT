@@ -12,16 +12,9 @@ train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-
 validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-00000-of-00001-869c898b519ad725.parquet")
 
 print(validation["text"][0])
-embeddings_layer = np.random.rand(50000, 64) 
-position_embeddings = np.random.rand(256, 64)
-weight_query = np.random.randn(64, 32) * 0.02
-weight_key = np.random.randn(64, 32) * 0.02
-weight_value = np.random.randn(64, 32)* 0.02
+embeddings_layer = np.random.randn(50000, 64) 
+position_embeddings = np.random.randn(256, 64)
 
-
-print(weight_query)
-print()
-print(weight_key)
 
 
 # Create a new BPE tokenizer
@@ -47,8 +40,35 @@ tokenizer.save( r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
 
 tokenizer = Tokenizer.from_file(r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
 
+def training_iterator(sequence_length=256, max_stories=100):
+
+    stories_seen = 0
+
+    for df in (train_1, train_2):
+        for story in df["text"].dropna():
+
+            if stories_seen >= max_stories:
+                return
+
+            encoded = tokenizer.encode(str(story))
+            token_ids = encoded.ids
+
+            stories_seen += 1
+
+            # Split each story into manageable sequences
+            for start in range(0, len(token_ids) - 1, sequence_length):
+
+                end = min(start + sequence_length + 1, len(token_ids))
+
+                input_tokens = np.array(token_ids[start:end - 1])
+                target_tokens = np.array(token_ids[start + 1:end])
+
+                if len(input_tokens) == 0:
+                    continue
+
+                yield input_tokens, target_tokens
 # Test it
-encoded = tokenizer.encode("she just want the best for her family and she will do anything to make sure they are safe and happy")
+encoded = tokenizer.encode("the dog was killed by the youth of the community")
 token_id = np.array(encoded.ids)
 tokens = encoded.tokens
 target_ids= lambda x: x[1:]
@@ -120,14 +140,9 @@ class transformer:
         self.beta2 = np.zeros(d_model)
 
 # embedding layer has 64 dimension(row for each token) and 50,000 column which is the same number as the vocabulary size(token)
-    def embeddings_position(self):
-        token_id = np.array(encoded.ids)
-        self.input_tokens = token_id[:-1]
+    def embeddings_position(self, token_ids):
+        self.input_tokens = np.array(token_ids)
 
-        
-        target = token_id[1:]
-
-        #generating the position for each token
         self.position = np.arange(len(self.input_tokens))
 
         # retrieving the corresponding vectors
@@ -209,8 +224,8 @@ class transformer:
         final_output = concatenated @ self.w_o
         return final_output
     
-    def forward_pass(self):
-        combine_embeddings = self.embeddings_position()
+    def forward_pass(self, token_ids):
+        combine_embeddings = self.embeddings_position(token_ids)
 
         # First LayerNorm
         normalized1, y, variance = self.layer_normalization(
@@ -254,10 +269,6 @@ class transformer:
         final_output = residual_output + returning_back_to_original
         return final_output
 
-print("TARGET", target)
-processing = transformer()
-trans_output = processing.forward_pass()
-
 class Train():
     def __init__(self, learning_rate=0.001, epoch=100, batch_size=10,tokenizer_vocabulary=50000, model_dimension=64):
         self.d_model = model_dimension
@@ -272,8 +283,11 @@ class Train():
         return vocabulary_score
 
     def softmax(self, logits):
+        logits = logits - np.max(logits, axis=1, keepdims=True)
+
         exponent = np.exp(logits)
         softmax_output = exponent / np.sum(exponent, axis=1, keepdims=True)
+        
         return softmax_output
     def cross_entropy_loss(self, softmax_output, target_tokens):
         correct_probabilities = softmax_output[
@@ -520,38 +534,116 @@ class Train():
         "position_embeddings": dPosition_embeddings}
 
         return gradients
+
+    def update_parameters(self, transformer, gradients, embeddings_layer, position_embeddings):
+        
+        lr = self.learning_rate
+
+        # STEP 1: Update vocabulary weights
+        self.w_vocab -= lr * gradients["w_vocab"]
+
+        # STEP 2: Update FFN weights and biases
+        transformer.W1 -= lr * gradients["W1"]
+        transformer.b1 -= lr * gradients["b1"]
+
+        transformer.W2 -= lr * gradients["W2"]
+        transformer.b2 -= lr * gradients["b2"]
+
+        # STEP 3: Update attention output projection
+        transformer.w_o -= lr * gradients["w_o"]
+
+        # STEP 4: Update Q, K and V weights for every head
+        for i in range(transformer.num_heads):
+            transformer.q_weights[i] -= lr * gradients["q_weights"][i]
+
+            transformer.k_weights[i] -= lr * gradients["k_weights"][i]
+
+            transformer.v_weights[i] -= lr * gradients["v_weights"][i]
+
+        # STEP 5: Update LayerNorm parameters
+        transformer.gamma1 -= lr * gradients["gamma1"]
+        transformer.beta1 -= lr * gradients["beta1"]
+
+        transformer.gamma2 -= lr * gradients["gamma2"]
+        transformer.beta2 -= lr * gradients["beta2"]
+
+        # STEP 6: Update token embeddings
+        embeddings_layer -= lr * gradients["embeddings"]
+
+        # STEP 7: Update positional embeddings
+        position_embeddings -= lr * gradients["position_embeddings"]
+
+        return embeddings_layer, position_embeddings
+
 training = Train()
 processing = transformer()
 
 if __name__ == "__main__":
 
-    processing = transformer()
-    training = Train()
+    transformer_model = transformer()
+    training = Train(learning_rate=0.001, epoch=10000)
 
-    # Forward pass
-    trans_output = processing.forward_pass()
+    num_epochs = 10000
 
-    # Calculate loss and probabilities
-    loss, softmax_output = training.next_token_prediction(
-        trans_output,
-        target
-    )
+    for epoch in range(num_epochs):
 
-    # Backward pass
-    gradients = training.backward_pass(
-        processing,
-        trans_output,
-        softmax_output,
-        target,
-        embeddings_layer,
-        position_embeddings
-    )
+        total_loss = 0
+        sequence_count = 0
 
-    print("Loss:", loss)
-    print("Backward pass completed.")
+        for input_tokens, target_tokens in training_iterator(
+            sequence_length=256,
+            max_stories=100
+        ):
 
+            # Forward pass
+            trans_output = transformer_model.forward_pass(input_tokens)
 
+            # Calculate loss
+            loss, softmax_output = training.next_token_prediction(
+                trans_output, target_tokens
+            )
 
+            
+            predicted_tokens = np.argmax(softmax_output, axis=1)
+
+            # Backward pass
+            gradients = training.backward_pass(
+                transformer_model,
+                trans_output,
+                softmax_output,
+                target_tokens,
+                embeddings_layer,
+                position_embeddings
+            )
+
+            # Update parameters
+            embeddings_layer, position_embeddings = training.update_parameters(
+                transformer_model,
+                gradients,
+                embeddings_layer,
+                position_embeddings
+            )
+
+            total_loss += loss
+            sequence_count += 1
+
+            if sequence_count % 50 == 0:
+                print(
+                    f"Epoch {epoch + 1} | "
+                    f"Sequences: {sequence_count} |"
+                    f"Loss: {loss:.6f}"
+                )
+                print("PREDICTED:", tokenizer.decode(predicted_tokens[:20]))
+                print("EXPECTED:", tokenizer.decode(target_tokens[:20]))
+
+        if sequence_count > 0:
+            average_loss = total_loss / sequence_count
+            print(
+                f"Epoch {epoch + 1} completed | "
+                f"Average Loss: {average_loss:.6f}"
+            )
+
+    print("Training finished!")
 
 
 
