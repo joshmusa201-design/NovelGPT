@@ -640,6 +640,8 @@ def save_checkpoint(
 
 def load_checkpoint(transformer_model, training):
 
+    global embeddings_layer, position_embeddings
+
     if not os.path.exists(CHECKPOINT_PATH):
         print("No checkpoint found. Starting from scratch.")
 
@@ -681,15 +683,63 @@ def load_checkpoint(transformer_model, training):
     return embeddings_layer, position_embeddings, epoch, sequence_count
 
 
-training = Train()
-processing = transformer()
+# GENERATED TEXT
+
+
+def generate_text(
+    transformer_model,
+    training,
+    tokenizer,
+    prompt,
+    max_new_tokens=50
+):
+
+    # Convert the prompt into token IDs
+    encoded = tokenizer.encode(prompt)
+    token_ids = encoded.ids
+
+    if not token_ids:
+        raise ValueError("Prompt cannot be empty.")
+
+    # Generate tokens one at a time
+    for _ in range(max_new_tokens):
+
+        # Respect the model's maximum context length
+        input_ids = np.array(token_ids[-256:])
+
+        # Forward pass
+        trans_output = transformer_model.forward_pass(input_ids)
+
+        # Get vocabulary scores
+        logits = training.logits(trans_output)
+
+        # Use the final position to predict the next token
+        next_token_logits = logits[-1]
+
+        # Convert scores into probabilities
+        next_token_logits -= np.max(next_token_logits)
+
+        probabilities = np.exp(next_token_logits)
+        probabilities /= np.sum(probabilities)
+
+        # Select the most probable token
+        next_token = int(np.argmax(probabilities))
+
+        # Append prediction to the sequence
+        token_ids.append(next_token)
+
+    # Convert generated token IDs back into text
+    generated_text = tokenizer.decode(token_ids)
+
+    return generated_text
+
 
 if __name__ == "__main__":
 
     transformer_model = transformer()
-    training = Train(learning_rate=0.05, epoch=200)
+    training = Train(learning_rate=0.05, epoch=300)
 
-    num_epochs = 200
+    num_epochs = 300
 
     for epoch in range(num_epochs):
 
