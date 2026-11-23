@@ -5,6 +5,7 @@ from tokenizers.models import BPE
 from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
 import math
+import os 
 
 # loading the dataset
 train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
@@ -575,15 +576,120 @@ class Train():
 
         return embeddings_layer, position_embeddings
 
+
+# SAVING THE DATA/UPDATED WEIGHT
+
+
+
+CHECKPOINT_PATH = "novelgpt_v1_checkpoint.npz"
+
+
+def save_checkpoint(
+    transformer_model,
+    training,
+    embeddings_layer,
+    position_embeddings,
+    epoch,
+    sequence_count
+):
+
+    checkpoint = {
+        "w_vocab": training.w_vocab,
+
+        "w_o": transformer_model.w_o,
+
+        "W1": transformer_model.W1,
+        "W2": transformer_model.W2,
+        "b1": transformer_model.b1,
+        "b2": transformer_model.b2,
+
+        "gamma1": transformer_model.gamma1,
+        "beta1": transformer_model.beta1,
+        "gamma2": transformer_model.gamma2,
+        "beta2": transformer_model.beta2,
+
+        "embeddings_layer": embeddings_layer,
+        "position_embeddings": position_embeddings,
+
+        "epoch": np.array(epoch),
+        "sequence_count": np.array(sequence_count)
+    }
+
+    # Save all attention heads
+    for i in range(transformer_model.num_heads):
+
+        checkpoint[f"q_{i}"] = transformer_model.q_weights[i]
+        checkpoint[f"k_{i}"] = transformer_model.k_weights[i]
+        checkpoint[f"v_{i}"] = transformer_model.v_weights[i]
+
+    # Save to a temporary file first
+    temp_path = CHECKPOINT_PATH + ".tmp.npz"
+
+    np.savez_compressed(temp_path, **checkpoint)
+
+    # Replace the previous checkpoint
+    os.replace(temp_path, CHECKPOINT_PATH)
+
+    print(
+        f"Checkpoint saved | "
+        f"Epoch: {epoch} | "
+        f"Sequences: {sequence_count}"
+    )
+
+
+
+def load_checkpoint(transformer_model, training):
+
+    if not os.path.exists(CHECKPOINT_PATH):
+        print("No checkpoint found. Starting from scratch.")
+
+        return None, None, 0, 0
+
+    data = np.load(CHECKPOINT_PATH)
+
+    training.w_vocab = data["w_vocab"].copy()
+
+    transformer_model.w_o = data["w_o"].copy()
+
+    transformer_model.W1 = data["W1"].copy()
+    transformer_model.W2 = data["W2"].copy()
+    transformer_model.b1 = data["b1"].copy()
+    transformer_model.b2 = data["b2"].copy()
+
+    transformer_model.gamma1 = data["gamma1"].copy()
+    transformer_model.beta1 = data["beta1"].copy()
+    transformer_model.gamma2 = data["gamma2"].copy()
+    transformer_model.beta2 = data["beta2"].copy()
+
+    # Restore all attention heads
+    for i in range(transformer_model.num_heads):
+
+        transformer_model.q_weights[i] = data[f"q_{i}"].copy()
+        transformer_model.k_weights[i] = data[f"k_{i}"].copy()
+        transformer_model.v_weights[i] = data[f"v_{i}"].copy()
+
+    embeddings_layer = data["embeddings_layer"].copy()
+    position_embeddings = data["position_embeddings"].copy()
+
+    epoch = int(data["epoch"])
+    sequence_count = int(data["sequence_count"])
+
+    data.close()
+
+    print(f"Checkpoint loaded | Epoch: {epoch}")
+
+    return embeddings_layer, position_embeddings, epoch, sequence_count
+
+
 training = Train()
 processing = transformer()
 
 if __name__ == "__main__":
 
     transformer_model = transformer()
-    training = Train(learning_rate=0.001, epoch=10000)
+    training = Train(learning_rate=0.05, epoch=200)
 
-    num_epochs = 10000
+    num_epochs = 200
 
     for epoch in range(num_epochs):
 
@@ -635,6 +741,9 @@ if __name__ == "__main__":
                 )
                 print("PREDICTED:", tokenizer.decode(predicted_tokens[:20]))
                 print("EXPECTED:", tokenizer.decode(target_tokens[:20]))
+                
+                save_checkpoint( transformer_model, training, embeddings_layer, position_embeddings, epoch, sequence_count)
+
 
         if sequence_count > 0:
             average_loss = total_loss / sequence_count
@@ -642,6 +751,8 @@ if __name__ == "__main__":
                 f"Epoch {epoch + 1} completed | "
                 f"Average Loss: {average_loss:.6f}"
             )
+
+            save_checkpoint(transformer_model, training, embeddings_layer, position_embeddings, epoch + 1, 0)
 
     print("Training finished!")
 
