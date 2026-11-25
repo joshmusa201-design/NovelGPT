@@ -7,39 +7,40 @@ from tokenizers.pre_tokenizers import Whitespace
 import math
 import os 
 
-# loading the dataset
-train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
-train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-00004-5852b56a2bd28fd9.parquet")
-validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-00000-of-00001-869c898b519ad725.parquet")
 
-print(validation["text"][0])
-embeddings_layer = np.random.randn(50000, 64) 
-position_embeddings = np.random.randn(256, 64)
-
-
-
-# Create a new BPE tokenizer
-tokenizer = Tokenizer(BPE(unk_token="[UNK]"))
-tokenizer.pre_tokenizer = Whitespace()
-
-trainer = BpeTrainer(special_tokens=["[UNK]", "[CLS]", "[SEP]", "[PAD]", "[MASK]"], vocab_size=50000)
+train_1 = None
+train_2 = None
+validation = None
 
 # Stream the actual story text from both training datasets
 def story_iterator():
     for df in (train_1, train_2):
         for text in df["text"].dropna():
             yield str(text)
+
+# loading the dataset
+def initialize_training_data():
+    global train_1, train_2, validation, tokenizer
+
+    train_1 = pd.read_parquet('C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00000-of-00004-2d5a1467fff1081b.parquet')
+    train_2 = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\train-00001-of-00004-5852b56a2bd28fd9.parquet")
+    validation = pd.read_parquet("C:\\Users\\LENOVO\\Desktop\\Athen_ai\\validation-00000-of-00001-869c898b519ad725.parquet")
+ 
+    # Create a new BPE tokenizer
+    tokenizer = Tokenizer(BPE(unk_token="[UNK]"))
+    tokenizer.pre_tokenizer = Whitespace()
+
+    trainer = BpeTrainer(special_tokens=["[UNK]", "[CLS]", "[SEP]", "[PAD]", "[MASK]"], vocab_size=50000)
+
+        # Train the tokenizer
+    tokenizer.train_from_iterator( story_iterator(), trainer=trainer, length=len(train_1) + len(train_2))
+
+
+    # Save the trained tokenizer
+    tokenizer.save( r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
+
+    tokenizer = Tokenizer.from_file(r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
             
-# Train the tokenizer
-tokenizer.train_from_iterator( story_iterator(), trainer=trainer, length=len(train_1) + len(train_2))
-
-
-# Save the trained tokenizer
-tokenizer.save( r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
-
-
-
-tokenizer = Tokenizer.from_file(r"C:\Users\LENOVO\Desktop\Athen_ai\novelgpt_tokenizer.json")
 
 def training_iterator(sequence_length=256, max_stories=100):
 
@@ -69,37 +70,37 @@ def training_iterator(sequence_length=256, max_stories=100):
 
                 yield input_tokens, target_tokens
 # Test it
-encoded = tokenizer.encode("the dog was killed by the youth of the community")
-token_id = np.array(encoded.ids)
-tokens = encoded.tokens
-target_ids= lambda x: x[1:]
-target = target_ids(token_id)
+#encoded = tokenizer.encode("the dog was killed by the youth of the community")
+#token_id = np.array(encoded.ids)
+#tokens = encoded.tokens
+#target_ids= lambda x: x[1:]
+#target = target_ids(token_id)
 
 #generating the position for each token
-position = np.arange(len(token_id))
+#position = np.arange(len(token_id))
 
 # retrieving the corresponding vectors
-token_vector = embeddings_layer[token_id]
-position_vector = position_embeddings[position]
+#token_vector = embeddings_layer[token_id]
+#position_vector = position_embeddings[position]
 
 #combinie tokens and positional information
-combine_embeddings = token_vector + position_vector
+#combine_embeddings = token_vector + position_vector
 
-print("tokens", tokens)
-print()
-print("token ids", token_id)
-print()
-print("token_vector", token_vector)
-print()
-print("position_vector", position_vector)
-print()
-print("embeddings", embeddings_layer)
-print()
-print("position layer", position_embeddings)
-print()
-print("combine_embeddings", combine_embeddings)
+#print("tokens", tokens)
+#print()
+#print("token ids", token_id)
+#print()
+#print("token_vector", token_vector)
+#print()
+#print("position_vector", position_vector)
+#print()
+#print("embeddings", embeddings_layer)
+#print()
+#print("position layer", position_embeddings)
+#print()
+#print("combine_embeddings", combine_embeddings)
 
-print("Vocabulary size:", tokenizer.get_vocab_size())
+#print("Vocabulary size:", tokenizer.get_vocab_size())
 
 class transformer:
     def __init__(self, d_model=64, num_heads=4):
@@ -735,13 +736,25 @@ def generate_text(
 
 
 if __name__ == "__main__":
-
+    initialize_training_data()
     transformer_model = transformer()
-    training = Train(learning_rate=0.05, epoch=300)
+    training = Train(learning_rate=0.05, epoch=400)
 
-    num_epochs = 300
+       # Restore the previous model
+    loaded = load_checkpoint(transformer_model, training)
 
-    for epoch in range(num_epochs):
+    embeddings_layer, position_embeddings, start_epoch, sequence_count = loaded
+
+    if embeddings_layer is None:
+        raise RuntimeError("No trained checkpoint found!")
+
+    print("Checkpoint restored!")
+    print("Starting from epoch:", start_epoch)
+
+
+    num_epochs = 400
+
+    for epoch in range(start_epoch, num_epochs):
 
         total_loss = 0
         sequence_count = 0
