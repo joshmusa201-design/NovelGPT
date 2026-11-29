@@ -5,3 +5,4 @@ validation-00000-of-00001-869c898b519ad725.parquet
 __pycache__/
 novelgpt_v1_checkpoint.npz
 novelgpt_checkpoint.npz
+novelgpt_tokenizer.json
