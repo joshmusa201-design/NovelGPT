@@ -21,8 +21,7 @@ print("Model restored successfully!")
 print("Checkpoint epoch:", epoch)
 
 # Generate text
-prompt = "who is joe"
-#"Once upon a time, there was a little boy named"
+prompt = "Once upon a time, there was a little boy named"
 
 result = generate_text(
     transformer_model,

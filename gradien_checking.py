@@ -1,6 +1,4 @@
 
-
-
 import numpy as np
 import model as model_module
 
