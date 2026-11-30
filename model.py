@@ -79,7 +79,7 @@ def training_iterator(sequence_length=256, max_stories=100):
 #generating the position for each token
 #position = np.arange(len(token_id))
 
-# retrieving the corresponding vectors
+#retrieving the corresponding vectors
 #token_vector = embeddings_layer[token_id]
 #position_vector = position_embeddings[position]
 
