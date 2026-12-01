@@ -90,7 +90,7 @@ Training for longer and processing the full dataset with the same CPU-based setu
 
 Watch NovelGPT generate text:
 
-[**View the NovelGPT demo**](YOUR_VIDEO_LINK_HERE)
+[**View the NovelGPT demo**](https://github.com/joshmusa201-design/NovelGPT/releases/download/V1.0.0/WhatsApp.Video.2026-11-25.at.6.50.21.AM.mp4)
 
 The video demonstrates the model's text-generation behaviour after training.
 
